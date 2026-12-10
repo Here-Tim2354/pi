@@ -30,7 +30,7 @@
 // the shims on every global install, so this step runs after each sync.
 
 import { spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
@@ -329,6 +329,32 @@ function copyExtensionTree(srcDir, destDir) {
 	return count;
 }
 
+function clearStaleNpmStagingDirs(globalRoot) {
+	if (process.platform !== "win32") return;
+	const scopeDir = join(globalRoot, "@earendil-works");
+	if (!existsSync(scopeDir)) return;
+	const graveyard = join(dirname(globalRoot), ".pi-sync-retired");
+	if (existsSync(graveyard)) {
+		for (const entry of readdirSync(graveyard)) {
+			try {
+				rmSync(join(graveyard, entry), { recursive: true, force: true });
+			} catch {
+				// Still held by a running process; leave for a later sync.
+			}
+		}
+	}
+	for (const entry of readdirSync(scopeDir, { withFileTypes: true })) {
+		if (!entry.isDirectory() || !entry.name.startsWith(".")) continue;
+		const stalePath = join(scopeDir, entry.name);
+		try {
+			rmSync(stalePath, { recursive: true, force: true });
+		} catch {
+			mkdirSync(graveyard, { recursive: true });
+			renameSync(stalePath, join(graveyard, `${Date.now()}-${entry.name}`));
+		}
+	}
+}
+
 async function confirm(question) {
 	const rl = createInterface({ input: process.stdin, output: process.stdout });
 	const answer = await new Promise((resolve) => rl.question(question, resolve));
@@ -415,6 +441,7 @@ async function main() {
 	}
 
 	console.log("\n==> Installing tarballs globally");
+	clearStaleNpmStagingDirs(globalRoot);
 	run(NPM, ["install", "-g", "--ignore-scripts", ...tgzFiles(join(outDir, "tarballs"))]);
 	installPiShims(repoRoot, globalRoot);
 

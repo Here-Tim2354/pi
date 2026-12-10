@@ -136,6 +136,7 @@ describe("cache-warm extension", () => {
 			sendMessage: () => {},
 			sendUserMessage: () => {},
 			appendEntry: () => {},
+			appendUsage: () => {},
 			setSessionName: () => {},
 			getSessionName: () => undefined,
 			setLabel: () => {},

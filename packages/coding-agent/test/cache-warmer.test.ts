@@ -311,7 +311,67 @@ describe("cache warming", () => {
 		failed.warmer.start(request(), current);
 		await vi.advanceTimersByTimeAsync(270_000);
 		expect(failed.appendUsage).not.toHaveBeenCalled();
-		failed.warmer.cancel();
+		expect(failed.warmer.status).toMatchObject({ state: "inactive", reason: "cache refresh failed" });
+		await vi.advanceTimersByTimeAsync(270_000);
+		expect(failed.calls).toHaveLength(1);
+	});
+
+	it("records billed usage and stops rescheduling when an implicit-cache refresh misses", async () => {
+		vi.useFakeTimers();
+		const missedUsage: Usage = {
+			input: 180_000,
+			output: 1,
+			cacheRead: 0,
+			cacheWrite: 0,
+			totalTokens: 180_001,
+			cost: { input: 0.36, output: 0.00001, cacheRead: 0, cacheWrite: 0, total: 0.36001 },
+		};
+		const missed = fakeRuntime({
+			branch: branchWithPrompt(300_000),
+			result: async (model) => ({ ...response(model), usage: missedUsage }),
+		});
+		missed.warmer.start(request(), current);
+		await vi.advanceTimersByTimeAsync(270_000);
+		expect(missed.calls).toHaveLength(1);
+		expect(missed.appendUsage).toHaveBeenCalledTimes(1);
+		expect(missed.warmer.status).toMatchObject({ state: "inactive", reason: "cache refresh missed" });
+		await vi.advanceTimersByTimeAsync(270_000);
+		expect(missed.calls).toHaveLength(1);
+
+		const partialHit = fakeRuntime({
+			branch: branchWithPrompt(300_000),
+			result: async (model) => ({
+				...response(model),
+				usage: { ...warmUsage, input: 15_000, cacheRead: 165_000, totalTokens: 180_001 },
+			}),
+		});
+		partialHit.warmer.start(request(), current);
+		await vi.advanceTimersByTimeAsync(270_000);
+		expect(partialHit.warmer.status.state).toBe("scheduled");
+		partialHit.warmer.cancel();
+
+		const explicitWrite = fakeRuntime({
+			branch: branchWithPrompt(300_000),
+			result: async (model) => ({
+				...response(model),
+				usage: { ...warmUsage, input: 0, cacheRead: 0, cacheWrite: 180_000, totalTokens: 180_001 },
+			}),
+		});
+		explicitWrite.warmer.start(request(), current);
+		await vi.advanceTimersByTimeAsync(270_000);
+		expect(explicitWrite.warmer.status.state).toBe("scheduled");
+		explicitWrite.warmer.cancel();
+
+		// A new run started inside onWarmed must not be cancelled by the old run's miss guard.
+		const replacedOnWarmed = fakeRuntime({
+			branch: branchWithPrompt(300_000),
+			result: async (model) => ({ ...response(model), usage: missedUsage }),
+		});
+		replacedOnWarmed.warmer.onWarmed = () => replacedOnWarmed.warmer.start(request(), current);
+		replacedOnWarmed.warmer.start(request(), current);
+		await vi.advanceTimersByTimeAsync(270_000);
+		expect(replacedOnWarmed.warmer.status.state).toBe("scheduled");
+		replacedOnWarmed.warmer.cancel();
 	});
 
 	it("formats status and usage entries", () => {

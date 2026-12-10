@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { Agent, type AgentMessage, setDefaultStreamFn, type ThinkingLevel } from "@earendil-works/pi-agent-core";
 import type { ModelsSimpleStreamOptions } from "@earendil-works/pi-ai";
 import { clampThinkingLevel, type Message, type Model, streamSimple } from "@earendil-works/pi-ai/compat";
@@ -358,6 +359,20 @@ export async function createAgentSession(options: CreateAgentSessionOptions = {}
 	};
 	// Warm only requests for the selected model. Requests a virtual selection routed, or that an
 	// extension redirected, may not be repeated by the next request, so warming them could be wasted.
+	const sameAgentMessage = (left: AgentMessage, right: AgentMessage): boolean => {
+		if (left === right) return true;
+		if (left.role !== right.role) return false;
+		// Re-projecting a CustomMessageEntry derives timestamp from the entry rather than the live message.
+		if (left.role === "custom" && right.role === "custom") {
+			return (
+				left.customType === right.customType &&
+				left.display === right.display &&
+				isDeepStrictEqual(left.content, right.content) &&
+				isDeepStrictEqual(left.details, right.details)
+			);
+		}
+		return isDeepStrictEqual(left, right);
+	};
 	const cacheContextIsCurrent = (requestModel: Model<any>) => {
 		const messages = agent.state.messages;
 		return () => {
@@ -367,7 +382,7 @@ export async function createAgentSession(options: CreateAgentSessionOptions = {}
 				currentModel.provider === requestModel.provider &&
 				currentModel.id === requestModel.id &&
 				messages.length <= currentMessages.length &&
-				messages.every((message, index) => currentMessages[index] === message)
+				messages.every((message, index) => sameAgentMessage(message, currentMessages[index]))
 			);
 		};
 	};

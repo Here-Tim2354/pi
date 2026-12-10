@@ -9,7 +9,7 @@ import {
 	normalizeContext,
 	type SimpleStreamOptions,
 } from "@earendil-works/pi-ai";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthStorage } from "../src/core/auth-storage.ts";
 import type { ExtensionFactory } from "../src/core/extensions/types.ts";
 import { DefaultResourceLoader } from "../src/core/resource-loader.ts";
@@ -32,6 +32,7 @@ describe("createAgentSession stream options", () => {
 	});
 
 	afterEach(() => {
+		vi.useRealTimers();
 		if (tempDir) {
 			rmSync(tempDir, { recursive: true, force: true });
 		}
@@ -147,12 +148,23 @@ describe("createAgentSession stream options", () => {
 		}
 	}
 
-	async function createCacheWarmingSession(populate?: (manager: SessionManager, model: Model<Api>) => void) {
+	async function createCacheWarmingSession(
+		populate?: (manager: SessionManager, model: Model<Api>) => void,
+		extensionFactories: ExtensionFactory[] = [],
+	) {
 		const model: Model<Api> = {
 			...createModel("anthropic-messages"),
 			cost: { input: 10, output: 50, cacheRead: 0.25, cacheWrite: 12.5 },
 			promptCache: { short: 300 },
 		};
+		const settingsManager = SettingsManager.inMemory({ cacheWarming: "idle" });
+		const resourceLoader = new DefaultResourceLoader({
+			cwd,
+			agentDir,
+			settingsManager,
+			extensionFactories,
+		});
+		await resourceLoader.reload();
 		const authStorage = AuthStorage.create(join(agentDir, "auth.json"));
 		await authStorage.modify(model.provider, async () => ({ type: "api_key", key: "test-api-key" }));
 		const modelRegistry = await createModelRegistry(authStorage, join(agentDir, "models.json"));
@@ -171,8 +183,9 @@ describe("createAgentSession stream options", () => {
 			agentDir,
 			model,
 			modelRuntime: getModelRuntime(modelRegistry),
-			settingsManager: SettingsManager.inMemory({ cacheWarming: "idle" }),
+			settingsManager,
 			sessionManager,
+			resourceLoader,
 		});
 		return {
 			session,
@@ -196,6 +209,55 @@ describe("createAgentSession stream options", () => {
 			expect(fixture.session.cacheWarmingStatus?.nextWarmAt).toBeGreaterThan(Date.now());
 			fixture.session.agent.state.messages = fixture.session.agent.state.messages.slice(1);
 			expect(fixture.session.cacheWarmingStatus?.reason).toBe("conversation context changed");
+		} finally {
+			fixture.dispose();
+		}
+	});
+
+	it("keeps cache warming active across boundary hooks and projection refreshes, and stops when a prefix entry is edited", async () => {
+		vi.useFakeTimers();
+		let customEntryId = "";
+		const fixture = await createCacheWarmingSession(
+			(manager, model) => {
+				manager.appendModelChange(model.provider, model.id);
+				manager.appendThinkingLevelChange("off");
+				const userId = manager.appendMessage({
+					role: "user",
+					content: "earlier",
+					timestamp: Date.now() - 120_000,
+				});
+				manager.appendCompaction("compacted history", userId, 50_000);
+				customEntryId = manager.appendCustomMessageEntry("ext-note", "projected custom context", false);
+			},
+			[
+				(pi) => {
+					pi.on("turn_end", () => ({
+						entries: [{ type: "custom", customType: "turn-bookkeeping", data: { ok: true } }],
+					}));
+					pi.on("agent_before_settle", () => undefined);
+				},
+			],
+		);
+		try {
+			await fixture.session.prompt("test");
+			expect(fixture.providerCalls()).toBe(1);
+			expect(fixture.session.cacheWarmingStatus?.state).toBe("scheduled");
+
+			fixture.session.refreshContext();
+			await fixture.session.sendCustomMessage(
+				{ customType: "idle-note", content: "appended after request", display: false },
+				{ triggerTurn: false },
+			);
+			expect(fixture.session.cacheWarmingStatus?.state).toBe("scheduled");
+
+			await vi.advanceTimersByTimeAsync(270_000);
+			expect(fixture.providerCalls()).toBe(2);
+
+			fixture.session.sessionManager.appendContextEdit(customEntryId, { content: "edited prefix" });
+			fixture.session.refreshContext();
+			expect(fixture.session.cacheWarmingStatus?.reason).toBe("conversation context changed");
+			await vi.advanceTimersByTimeAsync(270_000);
+			expect(fixture.providerCalls()).toBe(2);
 		} finally {
 			fixture.dispose();
 		}

@@ -12,7 +12,10 @@ const PING = 6;
 
 const MAX_FRAME = 16 * 1024 * 1024;
 const PING_INTERVAL_MS = 5000;
-/** The daemon pings every five seconds; this much silence means the connection is gone. */
+/**
+ * The daemon pings every five seconds; this much silence after its `hello` means the connection is gone. Before `hello`,
+ * only `START_TIMEOUT_MS` applies: a daemon may take longer than this to start (a VM booting without KVM, say).
+ */
 const SILENCE_LIMIT_MS = 30_000;
 /** How long starting the daemon and its `hello` may take. */
 const START_TIMEOUT_MS = 60_000;
@@ -101,7 +104,7 @@ export type ConnectionOptions = (
 	| {
 			/**
 			 * Command that starts the daemon, before its `serve --token <hex>` arguments, e.g. `["ssh", "-T", "--", "host",
-			 * "~/.pi/mobile/tools/pi-env"]`. A function computes it at each start (detecting and deploying first, for
+			 * "~/.local/share/pi/tools/pi-env"]`. A function computes it at each start (detecting and deploying first, for
 			 * example); its failure fails that start, and the next request tries again. Its `signal` aborts when the
 			 * connection closes: what it runs then stops, and it settles once that is gone.
 			 */
@@ -427,7 +430,7 @@ export class Connection {
 		);
 		session.timer = setInterval(() => {
 			this.#write(session, frame(PING, 0, {}));
-			if (Date.now() - session.lastSeen > SILENCE_LIMIT_MS) {
+			if (ready && Date.now() - session.lastSeen > SILENCE_LIMIT_MS) {
 				this.#teardown(session, lost("pi-env connection timed out"));
 			}
 		}, PING_INTERVAL_MS);

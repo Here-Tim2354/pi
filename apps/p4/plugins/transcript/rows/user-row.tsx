@@ -10,10 +10,12 @@
 // in its transcript, as its instructions.
 
 import { IconButton, Menu, Message } from "@earendil-works/elanor-react";
-import { type EpochMs, epochOf, type InputAuthor, type MentionWhere, type SentMention } from "@earendil-works/p4/v1";
+import { type EpochMs, epochOf } from "@earendil-works/p4/v1";
+import type { SentMention } from "@earendil-works/p4/v1/harness";
+import type { MentionWhere } from "@earendil-works/p4/v1/mentions";
 import { type EntryRecord, useNarrowViewport, usePopup } from "@earendil-works/p4/v1/web";
 import { Fragment, type ReactNode, use, useMemo } from "react";
-import { blocksOf } from "../blocks.ts";
+import { AnswerMarkdown } from "../answer-markdown.tsx";
 import { imagesOf, saidOf, textOf } from "../content.ts";
 import { SenderLine } from "../contract.web.ts";
 import { MentionChipView } from "../mention-chip.tsx";
@@ -21,7 +23,6 @@ import { useMessageLabels } from "../message-labels.ts";
 import { useMessageTime } from "../message-time.ts";
 import { messageParts, plainText, type QuotedLine } from "../quote-text.ts";
 import { type Sender, SendersContext, senderOf } from "../senders.ts";
-import { Markdown } from "../stand-ins/markdown.tsx";
 import { TranscriptContext } from "../transcript-context.ts";
 import { Images } from "./images.tsx";
 import styles from "./rows.module.css";
@@ -39,17 +40,11 @@ export function UserRow({ entry }: { readonly entry: EntryRecord }) {
 			mentions={mentions}
 			images={<Images images={imagesOf(content)} />}
 			sentAt={timestamp === undefined ? undefined : epochOf(timestamp)}
-			agentOutput={sender.kind === "subagent" && !fromMain(author)}
+			// The main agent's messages to a subagent (`main` as it wrote, whichever is main now) are instructions, shown
+			// whole there; another agent's message is output, Markdown under Show more.
+			agentOutput={sender.kind === "subagent" && !(author?.kind === "conversation" && author.main === true)}
 		/>
 	);
-}
-
-/**
- * Whether `author` wrote as the main conversation (as it was when the message was written, whichever is main now): its
- * messages to a subagent are instructions, shown whole there.
- */
-function fromMain(author: InputAuthor | undefined): boolean {
-	return author?.kind === "conversation" && author.main === true;
 }
 
 /** Something the reader may do with a message (a queued one's Edit and Cancel). */
@@ -196,10 +191,9 @@ function BubbleMenu(props: { readonly actions: readonly MessageAction[]; readonl
 
 const NO_MENTIONS: readonly SentMention[] = [];
 
-/** Another agent's output as Markdown, an answer's look, lexed once per text. */
+/** Another agent's output as Markdown, an answer's look and mentions. */
 function AgentText({ text }: { readonly text: string }) {
-	const blocks = useMemo(() => blocksOf(text), [text]);
-	return <Markdown blocks={blocks} />;
+	return <AnswerMarkdown text={text} />;
 }
 
 /**

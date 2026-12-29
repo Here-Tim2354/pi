@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { access, chmod, type FileHandle, open, realpath, symlink } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
@@ -375,6 +375,27 @@ describe("NodeExecutionEnv filesystem", () => {
 		}
 		expect(getOrThrow(await env.readTextFile("file.txt", BACKGROUND_CONTEXT))).toBe("hello");
 		expect(getOrThrow(await env.listDir(".", BACKGROUND_CONTEXT)).map((entry) => entry.name)).toEqual(["file.txt"]);
+	});
+
+	// https://github.com/earendil-works/pi/issues/13228
+	it("finishes a write aborted after it emptied the file", async () => {
+		const root = createTempDir();
+		const env = new NodeExecutionEnv({ cwd: root });
+		const file = join(root, "file.txt");
+		writeFileSync(file, "old");
+		// Far over 512 KiB: Node 26 writes less than that in one step an abort cannot interrupt.
+		const content = Buffer.alloc(32 * 1024 * 1024, "n");
+		const controller = new AbortController();
+		const writing = env.writeFile("file.txt", content, withAbortSignal(controller.signal, BACKGROUND_CONTEXT));
+		let settled = false;
+		void writing.then(() => {
+			settled = true;
+		});
+		while (!settled && statSync(file).size === 3) await new Promise((resolve) => setImmediate(resolve));
+		controller.abort();
+
+		expect(await writing).toEqual({ ok: true, value: undefined });
+		expect(readFileSync(file).equals(content)).toBe(true);
 	});
 
 	it("truncates and extends files to exact byte sizes", async () => {
@@ -877,8 +898,27 @@ describe("NodeExecutionEnv shell", () => {
 		const env = new NodeExecutionEnv({ cwd: root });
 		const result = await env.exec("sleep 5", { timeout: 0.01 }, BACKGROUND_CONTEXT);
 		expect(result.ok).toBe(false);
-		if (!result.ok) expect(result.error).toMatchObject({ code: "timeout" });
+		if (!result.ok) {
+			expect(result.error).toMatchObject({ code: "timeout" });
+			expect(result.error.exited).toBeUndefined();
+		}
 	});
+
+	// Regression test for https://github.com/earendil-works/pi/issues/11613. Unix only: on Windows the timeout cannot
+	// kill what the shell left running once the shell is gone, so the call would wait until its output pauses.
+	it.skipIf(process.platform === "win32")(
+		"gives the exit code and run time of a process that exited before a timeout its background output reached",
+		async () => {
+			const env = new NodeExecutionEnv({ cwd: createTempDir() });
+			const ticker = `"${process.execPath}" -e "setInterval(() => console.log('tick'), 20)"`;
+			const result = await env.exec(`${ticker} & sleep 0.2; exit 3`, { timeout: 1 }, BACKGROUND_CONTEXT);
+			expect(result).toMatchObject({ ok: false, error: { code: "timeout", exited: { exitCode: 3 } } });
+			const afterMs = result.ok ? undefined : result.error.exited?.afterMs;
+			// Below the sleep: the shell already runs while spawn() returns, and the clock starts after that.
+			expect(afterMs).toBeGreaterThanOrEqual(100);
+			expect(afterMs).toBeLessThan(1000);
+		},
+	);
 
 	it("rejects invalid timeouts before spawning", async () => {
 		const root = createTempDir();

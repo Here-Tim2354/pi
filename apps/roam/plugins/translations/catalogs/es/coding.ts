@@ -30,7 +30,6 @@ export const catalog = {
 		errorText: (text: string) => `${text}`,
 		noProject: "Sin proyecto",
 		newProject: "Nuevo proyecto…",
-		chooseAFolder: "Elegir una carpeta…",
 		sessionName: "Sesión",
 		cantStartHere: "Aquí no se puede empezar una sesión.",
 		cantStartTitle: "No puedes empezar una sesión aquí",
@@ -189,5 +188,10 @@ export const catalog = {
 		elevatedTakeBack: "Retirar",
 		elevatedTakeBackAll: "Retirar todos",
 		hereShareSession: "Invitar a personas a esta sesión",
+		projectToolsTitle: "Herramientas de proyectos",
+		projectToolsNote: "Los agentes configuran proyectos: una carpeta de un equipo en la que empiezan las sesiones.",
+		projectToolsHidden:
+			"Desactivado aquí: los agentes de aquí y de los lugares inferiores no reciben herramientas de proyectos.",
+		projectToolMake: "Crear proyectos",
 	} satisfies Partial<MessagesOf<typeof messages>>,
 } satisfies Translation;

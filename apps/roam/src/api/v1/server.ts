@@ -25,8 +25,8 @@ import type { PageErrorsView } from "../../page-errors-store.ts";
 import type { NameScope, PluginRows } from "../../plugin-rows.ts";
 import type { PluginSources } from "../../plugin-sources/plugin-sources.ts";
 import type { StartCheck } from "../../start-check.ts";
-import type { Session } from "./index.ts";
-import type { FolderPath, PluginName, SessionId, SignInId } from "./shared/ids.ts";
+import type { MessageData, Session } from "./index.ts";
+import type { FolderPath, PersonId, PluginName, SessionId, SignInId } from "./shared/ids.ts";
 import type { MadePlugin, NewPluginArgs } from "./shared/new-plugin.ts";
 import type { PluginOrigin } from "./shared/plugin-manifest.ts";
 import type {
@@ -85,7 +85,7 @@ export {
 	 * Takes the lock of a name (a session's), owned by the kernel for the holder's life; waits while another holds it.
 	 */
 	processLock,
-} from "@earendil-works/chord/workers/child";
+} from "@earendil-works/chord/workers";
 // Durable's and pi-ai's roots whole, tied to the versions Pi Roam pins.
 export * from "@earendil-works/pi-ai";
 // When pi-ai's built-in model data was generated, read from its manifest alone (no provider loaded): a remote catalog
@@ -247,6 +247,7 @@ export type { Block } from "../../things/block.ts";
 export { callerOf, callerOfPrincipal } from "../../things/callers.ts";
 export {
 	abortWhenLost,
+	type ChangedWorkspace,
 	Gives,
 	givesTo,
 	HasWorkspaceOfKind,
@@ -282,6 +283,9 @@ export {
 	ThingRecordRow,
 	ThingRecords,
 	Things,
+	type WorkspaceChange,
+	type WorkspaceChangeHandler,
+	WorkspaceChanges,
 	WorkspaceKindOf,
 } from "../../things/contract.server.ts";
 // `KeptFrom`, `KeptClaim`, `KeptRemoval`: `/v1`'s, here too (who keeps a thing from which config file, a kept make's
@@ -414,8 +418,11 @@ export type ServerRuntime = {
 	 * live open link drops it.
 	 */
 	readonly sessions: RouteHandle<typeof Session>;
-	/** How a session's worker process starts: its entry module and Node flags. */
-	readonly worker: { readonly entry: string; readonly execArgv: readonly string[] };
+	/**
+	 * How a session's worker process starts: its entry module and Node flags, and the server's contracts a session needs,
+	 * for its start message (`contracts`; none: the worker doesn't compare).
+	 */
+	readonly worker: { readonly entry: string; readonly execArgv: readonly string[]; readonly contracts?: string };
 	/** How long a worker idles before it stops itself. */
 	readonly workerIdleMs: number;
 	/** The worker plugins' current scripts: what a worker starts with, and what a reload ships. */
@@ -524,6 +531,14 @@ export type ServerRuntime = {
 	 * sign-in before any hook sees it): the sign-in plugin calls it after deleting the sign-in's row.
 	 */
 	closeLinks(signIn: SignInId): void;
+	/**
+	 * Gives the open links of the people in `names` their name now (each by its person): what they do from then on, on
+	 * the server and in every session's worker, is done under it (`ctx.principal`), while a call under way keeps the name
+	 * it started with. No link closes, and nothing else of who they are can be changed so. Someone without an open link
+	 * is left alone: their next one has the name their sign-in answers. The sign-in plugin calls it once a rename is
+	 * written to their sign-ins.
+	 */
+	nameLinks(names: ReadonlyMap<PersonId, string>): void;
 };
 
 /**
@@ -743,6 +758,18 @@ export const WorkerRunnerWraps = defineRegistry<WorkerRunnerWrap, readonly Worke
 	"pi.worker-runner-wraps",
 	{ version: 1 },
 );
+
+/** Why sessions' workers can't run, by session: what the runner tells people instead of starting them. */
+export type WorkerRefusalTable = Readonly<Record<SessionId, MessageData>>;
+
+/**
+ * The sessions whose workers can't run until something outside them changes (the server's restart), each with what to
+ * tell people: a runner contributes a writable of its table. The route denies people's holds of such a session with that
+ * message, so its page says it, and nothing starts its worker again for them meanwhile.
+ */
+export const WorkerRefusals = defineRegistry<WorkerRefusalTable, WorkerRefusalTable>("pi.worker-refusals", {
+	version: 1,
+});
 
 /**
  * A hook on each `/chord` link the HTTP component accepts, and on each plugin socket whose handler calls it (the

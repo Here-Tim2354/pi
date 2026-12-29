@@ -6,7 +6,7 @@
 // here).
 
 import { Button, Field, Form, IconButton, Input, Stack, Text } from "@earendil-works/elanor-react";
-import { withAbortSignal } from "@earendil-works/pi-roam/v1";
+import { hostNameOf, withAbortSignal } from "@earendil-works/pi-roam/v1";
 import {
 	type Access,
 	CloseIcon,
@@ -26,13 +26,13 @@ import {
 	useSheet,
 	ValueRow,
 } from "@earendil-works/pi-roam/v1/web";
+import { ManageSetting } from "@earendil-works/pi-roam/v1/web/harness";
 import { SignInAnotherDevice } from "@earendil-works/pi-roam/v1/web/sign-in";
 import { SettingsDetailSheet } from "@earendil-works/pi-roam/v1/web/things";
 import { useEffect, useState } from "react";
 import { InAddressSettings } from "./address-parts.tsx";
 import type { PublicAddressKind } from "./contract.ts";
 import { messages } from "./messages.ts";
-import { hostOf } from "./own.ts";
 
 /** What the part reads: its registration's `read` (`web.tsx`). */
 export const SETTINGS_READ = ["hosts", "others"] as const;
@@ -57,7 +57,7 @@ export function AddressSettings({
 	const here = window.location.host.toLowerCase();
 	const add = async () => {
 		if (edit === undefined || action.pending || draft.trim() === "") return;
-		const host = hostOf(draft);
+		const host = hostNameOf(draft);
 		if (host === undefined) return setProblem(t("notHost"));
 		if (hosts.includes(host)) return setProblem(t("already"));
 		setProblem(undefined);
@@ -141,6 +141,7 @@ export function AddressSettings({
 			</RowList>
 			<ErrorLine text={problem ?? action.error} />
 			<RowNote>{others.length === 0 ? t("onlyLocal") : t("others", others.join(", "))}</RowNote>
+			<ManageSetting held={held} readOnly={readOnly} />
 			<RowHeading>{t("signInElsewhere")}</RowHeading>
 			{/* Its offer of a host name would lead here: these Settings leave it out. */}
 			<InAddressSettings.Provider value={true}>
@@ -174,7 +175,7 @@ function HostChange({
 	const [draft, setDraft] = useState(host);
 	const [problem, setProblem] = useState<string>();
 	const action = useAction(edit);
-	const next = hostOf(draft);
+	const next = hostNameOf(draft);
 	const unchanged = draft.trim() === "" || next === host;
 	const save = async () => {
 		if (unchanged || action.pending || signal.aborted || !hosts.includes(host)) return;

@@ -1,19 +1,20 @@
-// Port forwards in the coding app's Global and Session Settings, with the in-memory carrier alone opening ports.
+// A machine's port forwards in the coding app's Global and Session Settings, with the in-memory carrier alone opening ports; and,
+// signed in to a stand-in Radius's sign-in side with remote access off, This device's forwards waiting for it, the
+// owner turning it on in place through Radius's offer (`RemoteAccessOffer`), after which This device forwards.
 
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
-import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
-import { AgentTools } from "@earendil-works/pi-roam/v1/harness";
+import { Machine, type MachineId, ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import { messages as radius } from "@earendil-works/pi-roam/v1/radius";
 import { ForwardCarriers } from "@earendil-works/pi-roam/v1/server/ports";
 import { BROWSER_SKIP, DESKTOP, ids, PHONE, SHOTS } from "@earendil-works/pi-roam/v1/testing";
 import { codingWorld } from "../../../test/coding-world.ts";
 import { pathTo, press } from "../../../test/page-tools.ts";
-import { Box, type TestCarrier } from "../../../test/plugins/ports-carrier/contract.ts";
+import { Box, type TestCarrier, withoutTerminals } from "../../../test/plugins/ports-carrier/contract.ts";
+import { signInRadius, startOAuthRadius } from "../../../test/radius-stand-in.ts";
 import { BY } from "../../../test/things/kind-server.ts";
-import { PortsKind } from "../contract.ts";
 
 describe("Port forwards in Settings", { skip: BROWSER_SKIP }, () => {
 	for (const viewport of [DESKTOP, PHONE]) {
@@ -30,13 +31,15 @@ describe("Port forwards in Settings", { skip: BROWSER_SKIP }, () => {
 				const machine = box as MachineId;
 				const carrier = (await server.host.registry(ForwardCarriers, context)).value.get(Box.name)!
 					.value as TestCarrier;
-				const things = await w.store((store, ctx) => store.placesIn(w.pi, ctx));
-				const ports = things.find(({ kind }) => kind === PortsKind.name)!.thing;
 				await w.page.open(pathTo([w.pi], "/-/~settings?app=pi.coding.app"));
-				await press(w, `[data-things-interface-group="${AgentTools.name}"]`);
-				await press(w, `[data-things-kind-item="${ports}"]`);
+				await press(w, `[data-things-interface-group="${Machine.name}"]`);
+				await press(w, `[data-things-kind-item="${box}"]`);
 				const create = `[data-ports-forward-port="${box}"]`;
 				await browser.settled(create);
+				carrier.setStatus(machine, {
+					kind: "unavailable",
+					problem: { message: radius.message("forwardsSignedOut"), details: "Signed out" },
+				});
 				await browser.settled('[data-ports-unavailable="forwardsSignedOut"]');
 				await browser.settled("[data-ports-setup]");
 				await snap("global");
@@ -44,6 +47,7 @@ describe("Port forwards in Settings", { skip: BROWSER_SKIP }, () => {
 				await browser.wait(`document.querySelector('[data-radius-account="signedOut"]') !== null`);
 				await snap("setup");
 				await browser.back();
+				carrier.setStatus(machine, { kind: "ready" });
 				await browser.settled(create);
 				await browser.click(create);
 				await browser.settled("[data-ports-open-sheet]");
@@ -61,11 +65,14 @@ describe("Port forwards in Settings", { skip: BROWSER_SKIP }, () => {
 					kind: "unavailable",
 					problem: { message: radius.message("forwardsRemoteOff"), details: "Remote access is off" },
 				});
-				await browser.settled(`[data-ports-machine="${box}"] [data-ports-setup]`);
+				// Remote access off: the owner gets Radius's offer, which links to Global → Radius while signed out.
+				await browser.settled(`[data-ports-machine="${box}"] [data-radius-remote-offer]`);
 				assert.equal(
-					await browser.evaluate("document.querySelectorAll('[data-ports-setup]').length"),
+					await browser.evaluate(
+						"document.querySelectorAll('[data-ports-setup], [data-radius-remote-offer]').length",
+					),
 					1,
-					"one setup link for both machines",
+					"one way to set up",
 				);
 				await snap("off");
 				await press(w, '[data-ports-forward="f1"]');
@@ -109,14 +116,10 @@ describe("Port forwards in Settings", { skip: BROWSER_SKIP }, () => {
 				await press(w, `[data-coding-item="${w.deployFix}"] [data-coding-more]`);
 				await press(w, '[data-coding-action="pi.coding.settings"]');
 				if (viewport.phone) await browser.wait(`!document.querySelector('[data-coding-drawer]')`);
-				// Session Settings groups things by kind as a project's do: the forwards sit in the Agent tools group.
-				await press(
-					w,
-					`[data-coding-session-settings="things"] [data-things-interface-group="${AgentTools.name}"]`,
-				);
-				await press(w, `[data-coding-session-settings="things"] [data-things-kind-item="${ports}"]`);
-				await browser.settled('[data-ports-settings="session"] [data-ports-forward="f2"]');
-				await browser.wait(`document.querySelector('[data-ports-settings="session"] [data-ports-setup]') !== null`);
+				// Session Settings groups things by kind as a project's do: the forwards sit with their machine.
+				await press(w, `[data-coding-session-settings="things"] [data-things-interface-group="${Machine.name}"]`);
+				await press(w, `[data-coding-session-settings="things"] [data-things-kind-item="${box}"]`);
+				await browser.settled('[data-ports-from="session"] [data-ports-forward="f2"]');
 				await snap("session");
 				assert.ok(
 					await browser.evaluate(
@@ -144,12 +147,57 @@ describe("Port forwards in Settings", { skip: BROWSER_SKIP }, () => {
 					await browser.escape();
 					await browser.wait(`document.activeElement?.matches('[data-ports-forward="f2"]')`);
 				}
-				await press(w, '[data-ports-settings="session"] [data-ports-setup]');
+				carrier.setStatus(machine, {
+					kind: "unavailable",
+					problem: { message: radius.message("forwardsSignedOut"), details: "Signed out" },
+				});
+				await press(w, '[data-ports-from="session"] [data-ports-setup]');
 				await browser.wait(`document.querySelector('[data-radius-account="signedOut"]') !== null`);
 				assert.deepEqual(browser.errors, []);
-				assert.deepEqual(server.errors, []);
+				assert.deepEqual(withoutTerminals(server.errors), []);
 			} finally {
 				await w.close();
+			}
+		});
+	}
+});
+
+describe("Port forwards with remote access off", { skip: BROWSER_SKIP }, () => {
+	for (const viewport of [DESKTOP, PHONE]) {
+		const look = viewport.phone ? "phone" : "desktop";
+		it(`the owner turns remote access on in place, and This device forwards (${look})`, async () => {
+			const radiusStandIn = await startOAuthRadius();
+			process.env.PI_ROAM_RADIUS_GATEWAY = radiusStandIn.gateway;
+			try {
+				const w = await codingWorld(viewport, "light", "owner");
+				try {
+					const { browser, server } = w.page;
+					const snap = (step: string) => browser.screenshot(join(SHOTS, `ports-remote-${step}-${look}.png`));
+					await signInRadius(server.host, context);
+					const things = await w.store((store, ctx) => store.placesIn(w.pi, ctx));
+					const device = things.find(({ kind }) => kind === ThisDevice.name)!.thing;
+					await w.page.open(pathTo([w.pi], "/-/~settings?app=pi.coding.app"));
+					// The one machine: no group around it.
+					await press(w, `[data-things-row="${device}"]`);
+					// Signed in to Radius with remote access off: This device can't forward, and Radius offers remote access.
+					await browser.settled('[data-ports-unavailable="forwardsRemoteOff"]');
+					await browser.settled("[data-radius-remote-on]");
+					assert.equal(await browser.evaluate("document.querySelector('[data-ports-setup]') === null"), true);
+					await snap("off");
+					await browser.click("[data-radius-remote-on]");
+					await browser.wait(
+						`document.querySelector('[data-ports-unavailable]') === null && document.querySelector('[data-ports-forward-port]') !== null`,
+					);
+					await browser.settled("[data-ports-forward-port]");
+					await snap("on");
+					assert.deepEqual(browser.errors, []);
+					assert.deepEqual(server.errors, []);
+				} finally {
+					await w.close();
+				}
+			} finally {
+				delete process.env.PI_ROAM_RADIUS_GATEWAY;
+				await radiusStandIn.close();
 			}
 		});
 	}

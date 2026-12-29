@@ -18,7 +18,8 @@
 // (the caller's rung, the override things here, the catalog) changed, and a member's registration asks the views only
 // when it changes what they read. A kind asking a rung at the place (`placeAtLeast`) refuses an Editor its Disable
 // here, Enable here, move and removal (Admin's), naming the rung, and the lists' rows and `PlaceNeeds` say so before
-// any write (`places`, the rung lacking); every other kind is the place's ticks' alone.
+// any write (`places`, the rung lacking); every other kind is the place's ticks' alone. A kind may ask Admin
+// of agents only (people at Editor, as Move does). A quiet place hides each from above, whatever its kind asks.
 
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it } from "node:test";
@@ -51,9 +52,9 @@ import {
 	type WorkspaceId,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
-import { Gives, Things, thingServer, workspaceServer } from "@earendil-works/pi-roam/v1/server";
+import { callerKey, Gives, Things, thingServer, workspaceServer } from "@earendil-works/pi-roam/v1/server";
 import { ids, refused, within } from "@earendil-works/pi-roam/v1/testing";
-import { KindHooks, ThingsStore, WorkspaceKinds } from "../../src/things/contract.server.ts";
+import { KindHooks, ThingsStore } from "../../src/things/contract.server.ts";
 import { partyKey } from "../../src/things/contract.ts";
 import { thingsPlugin } from "../../src/things/plugin.ts";
 import { NO_PARENT } from "../../src/things/tables.ts";
@@ -66,10 +67,10 @@ import {
 	BOARD_PATH,
 	Board,
 	Defaults,
-	FIXED_FACET,
 	Guard,
 	Guide,
 	HOOKS,
+	Login,
 	MADE,
 	Seeded,
 	SPACES_PLUGIN,
@@ -77,9 +78,7 @@ import {
 	spacesFacetOf,
 	TestArea,
 	TestLeaf,
-	TestRoom,
 	TestSession,
-	Tools,
 } from "./kinds.ts";
 import { type World, world, worldWithEngine } from "./world.ts";
 
@@ -410,19 +409,194 @@ describe("removing, hiding, renaming", () => {
 	});
 });
 
+/** Asserts that `write` is refused for want of Admin there, saying so (`what` names it when it isn't). */
+const needsAdmin = (write: Promise<unknown>, what: string) =>
+	assert.rejects(
+		write,
+		(error: unknown) =>
+			isChordError(error, "forbidden") &&
+			(error.details as { message?: { key?: string } } | undefined)?.message?.key === "needsAdmin",
+		what,
+	);
+
+describe("a kind asking Admin of agents alone at the place (`placeAtLeast`)", () => {
+	/** A session in `parent`, its agents Editor of it; their principal and party. */
+	async function session(parent: WorkspaceId) {
+		const at = await store.makeWorkspace(
+			{ kind: TestSession.name, workspace: parent, name: "Deploy fix", input: {}, by: BY },
+			context,
+		);
+		const own = sessionOf(at);
+		const party: Party = { kind: "agent", session: own };
+		await role(at, party, "editor");
+		return { at, party, agent: { kind: "worker", session: own } as const };
+	}
+
+	/** What `principal` is given at `at` now, by thing. */
+	const givenAt = (principal: PiRoamPrincipal, at: WorkspaceId) =>
+		w.host.root(
+			async (ctx) => (await ctx.get(Gives, { workspace: at, callerKey: callerKey(principal) })).answers.value,
+			context,
+		);
+
+	/** Whether `thing` is still there. */
+	const stands = async (thing: ThingId) => (await store.things.one.page({ thing }, 1, context)).items.length === 1;
+
+	it("an Editor agent removes what asks nothing (a board), not what asks Admin of agents; an Admin removes each", async () => {
+		const { at, party, agent } = await session(pi);
+		const plan = await board(at, "Plan");
+		const others = [
+			["agents at Admin, one per place", await board(at, "Defaults", Defaults.name)],
+			["agents at Admin", await board(at, "Guide", Guide.name)],
+			["people only", await board(at, "Login", Login.name)],
+		] as const;
+		await holding(agent, at, async (ref, ctx) => {
+			await ref.removeThing!({ thing: plan }, ctx);
+			for (const [made, thing] of others)
+				await needsAdmin(ref.removeThing!({ thing }, ctx), `an Editor agent's removal refused: made by ${made}`);
+		});
+		assert.equal(await stands(plan), false);
+		for (const [, thing] of others) assert.equal(await stands(thing), true);
+		await role(at, party, "admin");
+		await holding(agent, at, async (ref, ctx) => {
+			for (const [, thing] of others) await ref.removeThing!({ thing }, ctx);
+		});
+		for (const [, thing] of others) assert.equal(await stands(thing), false);
+	});
+
+	it("a move asks it at both ends: out of a place, and into one", async () => {
+		const { at, party, agent } = await session(pi);
+		const team = await plain(pi, "Team");
+		await role(team, party, "editor");
+		await role(at, party, "admin");
+		const plan = await board(at, "Plan");
+		const guide = await board(at, "Guide", Guide.name);
+		// Admin where it lives (moving needs that already), Editor where it would go.
+		await holding(agent, team, async (ref, ctx) => {
+			await ref.moveThing!({ thing: plan, from: at }, ctx);
+			await needsAdmin(ref.moveThing!({ thing: guide, from: at }, ctx), "an Editor agent's move in refused");
+		});
+		await role(team, party, "admin");
+		await holding(agent, team, async (ref, ctx) => ref.moveThing!({ thing: guide, from: at }, ctx));
+	});
+
+	it("opens a quiet place and lets one in there: people at Editor, agents at Admin", async () => {
+		const { at, party, agent } = await session(pi);
+		const ada = await person("Ada", at);
+		const above = await board(pi, "Above", Guide.name);
+		await store.setDefaults({ workspace: at, showsThings: false }, context);
+		await holding(ada.principal, at, async (ref, ctx) => {
+			await ref.hideThing!({ thing: above, shown: true }, ctx);
+			assert.equal(above in (await givenAt(agent, at)), true);
+			await ref.hideThing!({ thing: above, shown: false }, ctx);
+			await ref.setShowsThings!({ shown: true }, ctx);
+			await ref.setShowsThings!({ shown: false }, ctx);
+		});
+		await holding(agent, at, async (ref) => {
+			assert.deepEqual([ref.hideThing, ref.setShowsThings], [undefined, undefined], "an Editor agent has neither");
+		});
+		await role(at, party, "admin");
+		await holding(agent, at, async (ref, ctx) => {
+			await ref.hideThing!({ thing: above, shown: true }, ctx);
+			await ref.setShowsThings!({ shown: true }, ctx);
+		});
+		await holding({ kind: "server" }, pi, async (ref, ctx) => ref.removeThing!({ thing: above }, ctx));
+	});
+
+	it("a person's removal and move ask nothing more than before", async () => {
+		const team = await plain(pi, "Team");
+		const ada = await person("Ada", team);
+		const things = [
+			await board(team, "Defaults", Defaults.name),
+			await board(team, "Guide", Guide.name),
+			await board(team, "Login", Login.name),
+		];
+		await holding(ada.principal, team, async (ref, ctx) => {
+			for (const thing of things) await ref.removeThing!({ thing }, ctx);
+		});
+		for (const thing of things) assert.equal(await stands(thing), false);
+	});
+
+	it("a quiet place hides every kind from people and agents alike, until its own switch shows one", async () => {
+		const { at, party, agent } = await session(pi);
+		await role(at, party, "admin");
+		const ada = await person("Ada", at);
+		const above = [await board(pi, "Defaults", Defaults.name), await board(pi, "Guide", Guide.name)];
+		const guard = await board(pi, "Guard", Guard.name);
+		await store.setDefaults({ workspace: at, showsThings: false }, context);
+		for (const principal of [ada.principal, agent] as const) {
+			const given = async () => {
+				const answers = await givenAt(principal, at);
+				return [...above, guard].map((thing) => thing in answers);
+			};
+			assert.deepEqual(await given(), [false, false, false], "hidden in the quiet place");
+		}
+		await holding(agent, at, async (ref, ctx) => {
+			await ref.hideThing!({ thing: above[1]!, shown: true }, ctx);
+		});
+		assert.equal(above[1]! in (await givenAt(agent, at)), true);
+		await holding({ kind: "server" }, pi, async (ref, ctx) => {
+			for (const thing of [...above, guard]) await ref.removeThing!({ thing }, ctx);
+		});
+	});
+
+	it("a kind whose plugin is gone asks what it asked, and a quiet place hides it still", async () => {
+		const { at, agent } = await session(pi);
+		const guide = await board(at, "Guide", Guide.name);
+		const above = await board(pi, "Above", Guide.name);
+		await store.setDefaults({ workspace: at, showsThings: false }, context);
+		await w.reload(
+			SPACES_PLUGIN,
+			context,
+			defineFacet(() => {}),
+		);
+		assert.equal(
+			above in
+				(await eventually(
+					() => givenAt(agent, at),
+					(given) => given[guide]?.version === 0,
+				)),
+			false,
+			"hidden in the quiet place, its plugin gone",
+		);
+		await holding(agent, at, async (ref, ctx) =>
+			needsAdmin(ref.removeThing!({ thing: guide }, ctx), "an Editor agent's removal refused, the plugin gone"),
+		);
+		assert.equal(await stands(guide), true);
+		await w.reload(SPACES_PLUGIN, context, spacesFacet);
+		await eventually(
+			() => givenAt(agent, at),
+			(given) => given[guide]?.version === 1,
+		);
+		await holding({ kind: "server" }, pi, async (ref, ctx) => ref.removeThing!({ thing: above }, ctx));
+	});
+
+	it("its rows and `PlaceNeeds` say it before any write, as its role changes", async () => {
+		const { at, party, agent } = await session(pi);
+		const plan = await board(at, "Plan");
+		const guide = await board(at, "Guide", Guide.name);
+		const said = () =>
+			w.host.root(
+				async (ctx) => {
+					const list = await ctx.get(ThingsList, { workspace: at, kind: NO_KIND, from: "" });
+					const watched = await list.list.watch(ctx);
+					const rows = new Map(watched.value.rows.map((row) => [row.thing, row.places]));
+					await watched.stop();
+					const needs = await ctx.get(PlaceNeeds, { workspace: at, kind: Guide.name });
+					return [rows.get(plan), rows.get(guide), needs.needs.value];
+				},
+				context,
+				{ principal: agent },
+			);
+		assert.deepEqual(await said(), [true, false, "admin"]);
+		await role(at, party, "admin");
+		assert.deepEqual(await said(), [true, true, null]);
+	});
+});
+
 describe("a kind asking a rung at the place (`placeAtLeast`)", () => {
 	/** An agent to agent thing's shape: Admin at a place to hide, show, move or remove one there. */
 	const guard = (workspace: WorkspaceId, name: string) => board(workspace, name, Guard.name);
-
-	/** Asserts that `write` is refused for want of Admin there (`what` names it when it isn't). */
-	const needsAdmin = (write: Promise<unknown>, what: string) =>
-		assert.rejects(
-			write,
-			(error: unknown) =>
-				isChordError(error, "forbidden") &&
-				(error.details as { message?: { key?: string } } | undefined)?.message?.key === "needsAdmin",
-			what,
-		);
 
 	it("refuses an Editor Disable here, Enable here, removing and moving one, naming the rung", async () => {
 		const team = await plain(pi, "Team");
@@ -491,7 +665,7 @@ describe("a kind asking a rung at the place (`placeAtLeast`)", () => {
 		});
 	});
 
-	it("a quiet place leaves a placeAtLeast kind shown: only its own switch hides it", async () => {
+	it("a quiet place hides it as any kind, until a caller of its rung shows it there", async () => {
 		const team = await plain(pi, "Team");
 		const ada = await person("Ada", team);
 		const above = await guard(pi, "Above");
@@ -508,8 +682,14 @@ describe("a kind asking a rung at the place (`placeAtLeast`)", () => {
 				await watched.stop();
 				return rows;
 			}, context);
-		assert.deepEqual(await listed(Guard.name), [[above, false]], "the guard still shown in the quiet place");
+		assert.deepEqual(await listed(Guard.name), [[above, true]], "the guard hidden in the quiet place");
 		assert.deepEqual(await listed(Board.name), [[plan, true]], "a board from above hidden there");
+		await holding(ada.principal, team, async (ref, ctx) => {
+			await needsAdmin(ref.hideThing!({ thing: above, shown: true }, ctx), "an Editor's Enable here refused");
+			await role(team, ada.party, "admin");
+			await ref.hideThing!({ thing: above, shown: true }, ctx);
+		});
+		assert.deepEqual(await listed(Guard.name), [[above, false]]);
 	});
 
 	it("says on each row whether the caller reaches it there (`places`), as their role changes; an uninstalled kind by its record", async () => {
@@ -1465,83 +1645,6 @@ describe("a workspace's children", () => {
 			await shows("Kid:false:1,Other:false:0,Secret:true:0", "Zed an owner");
 			await store.setPrivate({ workspace: kid, private: true }, context);
 			await shows("Kid:true:1,Other:false:0,Secret:true:0", "Kid made Private");
-		});
-	});
-});
-
-describe("what lives in a child (`kinds`)", () => {
-	/** The kinds each present child of `held` shows, by name: `Name:kind+kind`. */
-	const kindsOf = (held: ExpandedHold) =>
-		held
-			.children()
-			.map(({ name, presence }) => (presence.kind === "present" ? `${name}:${presence.kinds.join("+")}` : name))
-			.sort()
-			.join();
-
-	it("says the kinds of the things living right in each child, made, moved and removed, each change in its commit", async () => {
-		const team = await level(pi, "Team");
-		const ann = await member("Ann", team);
-		const kid = await level(team, "Kid");
-		const other = await level(team, "Other");
-		const grandchild = await level(kid, "Grandchild");
-		await board(grandchild, "Deep");
-		await expanded(ann.principal, team, async (held) => {
-			assert.equal(kindsOf(held), "Kid:,Other:", "nothing living right in them (the grandchild's is its own)");
-			const plan = await board(kid, "Plan");
-			assert.equal(kindsOf(held), `Kid:${Board.name},Other:`);
-			await board(kid, "Guide", Guide.name);
-			assert.equal(kindsOf(held), [`Kid:${Board.name}+${Guide.name}`, "Other:"].join(), "sorted, each once");
-			await store.move({ workspace: other, from: kid, thing: plan }, context);
-			assert.equal(kindsOf(held), [`Kid:${Guide.name}`, `Other:${Board.name}`].join(), "moved out of Kid");
-			await store.remove({ workspace: other, thing: plan }, context);
-			assert.equal(kindsOf(held), [`Kid:${Guide.name}`, "Other:"].join());
-		});
-	});
-
-	it("keeps a row whose kinds stay the same: a second thing of a kind there sends nothing, its row the same object", async () => {
-		const team = await level(pi, "Team");
-		const ann = await member("Ann", team);
-		const kid = await level(team, "Kid");
-		await board(kid, "Plan");
-		await expanded(ann.principal, team, async (held) => {
-			const before = held.children()[0]!;
-			const lists = w.count(thingsPlugin.id("world-lists"));
-			await board(kid, "Notes");
-			assert.ok(held.children()[0] === before, "the same row: nothing told");
-			assert.equal(w.count(thingsPlugin.id("world-lists")), lists, "no whole list asked");
-		});
-	});
-
-	it("leaves out a thing the viewer isn't let in on: a None row on it, a kind with no tick for people", async () => {
-		const team = await level(pi, "Team");
-		const ann = await member("Ann", team);
-		const bob = await member("Bob", team);
-		const kid = await level(team, "Kid");
-		const plan = await board(kid, "Plan");
-		await board(kid, "Tools", Tools.name);
-		await expanded(ann.principal, team, async (held, ctx) => {
-			assert.equal(kindsOf(held), `Kid:${Board.name}`, "Tools gives people nothing");
-			await role(kid, ann.party, "none", plan);
-			await until(held.ref.children, () => kindsOf(held) === "Kid:", within("Ann's None on the plan", ctx));
-			await expanded(bob.principal, team, async (bobs) => assert.equal(kindsOf(bobs), `Kid:${Board.name}`));
-			await role(kid, ann.party, "editor", plan);
-			await until(held.ref.children, () => kindsOf(held) === `Kid:${Board.name}`, within("given again", ctx));
-		});
-	});
-
-	it("leaves out a child's fixed things (a session's agent)", async () => {
-		await w.close(context);
-		({ w, engine } = await worldWithEngine(context, [FIXED_FACET]));
-		store = await w.host.get(ThingsStore, {}, context);
-		pi = (await store.workspaces.children.page({ parent: NO_PARENT }, 1, context)).items[0]!.workspace;
-		await until(await w.host.registry(WorkspaceKinds, context), (kinds) => kinds.has(TestRoom.name), context);
-		const team = await level(pi, "Team");
-		const ann = await member("Ann", team);
-		const room = await level(team, "Room", TestRoom.name);
-		await expanded(ann.principal, team, async (held) => {
-			assert.equal(kindsOf(held), "Room:", "its fixed agent-shaped thing left out");
-			await board(room, "Plan");
-			assert.equal(kindsOf(held), `Room:${Board.name}`, "a board made in the room");
 		});
 	});
 });

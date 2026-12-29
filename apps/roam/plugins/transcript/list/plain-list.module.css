@@ -27,6 +27,11 @@
 	overflow-anchor: auto;
 }
 
+/* Focused by a press on its rows or by the to-end button, for the keyboard's scrolling: the list is no control. */
+.scroller:focus {
+	outline: none;
+}
+
 /*
  * The rows in the conversation's column (its width and keylines: `../column.module.css`), starting the fade's height
  * lower, so the start of the conversation is clear of it.
@@ -62,6 +67,11 @@
 	margin-inline: calc(-1 * var(--transcript-column-padding, 0px));
 	padding-block: var(--semantic-dimension-space-gap-small);
 	padding-inline: var(--transcript-column-padding, 0px);
+}
+
+/* A plugin that draws nothing above a run (`RunHead` answering null) leaves no gap there. */
+.row[data-row-key^="head:"]:empty {
+	padding-block: 0;
 }
 
 /*

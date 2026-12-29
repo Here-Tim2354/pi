@@ -10,14 +10,17 @@
 // the next request without the part being called again. A thing that goes away keeps its last text here until the
 // harness gives the part again without it (a reference keeps its last state, plugins.md §7).
 //
-// Prompt templates: an empty part, so that the agents hold its things (no section: only a person uses a template).
+// Prompt templates: a part with no section (only a person uses a template), so that the agents hold its things. The
+// three switch kinds' own tools are the agents' while the nearest held lets them change it (`managedHeld`).
 
 import { compareNames, contribute, defineFacet, untilAborted, withTicks } from "@earendil-works/pi-roam/v1";
-import type { ConversationKey, Location } from "@earendil-works/pi-roam/v1/harness";
 import { NodeExecutionEnv, type PromptSection } from "@earendil-works/pi-roam/v1/worker";
 import {
+	againAll,
+	type HarnessPart,
 	type HeldThing,
 	HeldThings,
+	managedHeld,
 	type OpenHarness,
 	SessionHarness,
 	thingHarness,
@@ -43,8 +46,8 @@ export default defineFacet((host, self) => {
 		// An `override` kind: the nearest held applies (held nearest last), the ones above it don't; none held, no
 		// section renders.
 		prompt: projectContextSections(things.at(-1), loads, loads.keys),
-		// A section more or less once the files the loads know change.
-		again: (refresh) => loads.onKeys(refresh),
+		// Whether its own tools are the agents' (`manage`), and a section more or less once the files the loads know change.
+		...withManage(things, (refresh) => loads.onKeys(refresh)),
 		// Ready once the places' files are read: the first request has a section for each of its files.
 		ready: (context) => loads.ready(context),
 	}));
@@ -52,11 +55,12 @@ export default defineFacet((host, self) => {
 	thingHarness(self, SkillsKind, (things, objects) => ({
 		// An `override` kind: the nearest held applies; none held, no section renders.
 		prompt: [skillsSection(things.at(-1), skills)],
+		...managedHeld(things),
 		effect: async (_h, context) => skills.hold(objects, context),
 		// Ready once the places' lists had their first look: the first request lists its skills.
 		ready: (context) => skills.ready(context),
 	}));
-	thingHarness(self, TemplatesKind, () => ({}));
+	thingHarness(self, TemplatesKind, (things) => managedHeld(things));
 	// The kinds' own tools: make, read and change them (`agent-tools.ts`).
 	agentTools(self);
 	// The skill mention's expansion and the template rewrite read the switches from the holding: a registry is read
@@ -66,30 +70,31 @@ export default defineFacet((host, self) => {
 		skillMentionWorker(part, skills, holding);
 		part.contribute(SlashRewrites, templateRewrite(holding));
 	});
-	/** Both followers of the conversations' locations take `locations`. */
-	const sync = (locations: Readonly<Record<ConversationKey, Location>>) => {
-		loads.sync(locations);
-		skills.sync(locations);
+	/** Both take where the conversations work now. */
+	const sync = () => {
+		loads.sync();
+		skills.sync();
 	};
 	contribute(host, promptPlugin.id("locations"), (part) => {
 		const harnesses = part.registry(SessionHarness);
 		// The machines the agents hold name the files read on them (a machine's thing is held to work on it).
 		loads.attachHolding(part.registry(HeldThings));
 		part.onLive(async (ctx) => {
+			// Live, so the registry can be read: before, it has no value while no plugin serves it.
+			loads.attach(harnesses);
+			skills.attach(harnesses);
 			let stop: (() => Promise<unknown>) | undefined;
 			// Each harness the worker opens (a reload's new one): its locations followed, the earlier one's let go.
 			const follow = async (open: OpenHarness | undefined) => {
 				await stop?.();
 				stop = undefined;
-				loads.attach(open);
-				skills.attach(open);
-				if (open === undefined) return sync({});
-				const watch = await open.locations.watch(ctx);
-				stop = () => watch.stop();
-				sync(watch.value);
-				watch.start(async (call) => {
-					if (call.kind === "value") sync(call.value);
-				});
+				if (open !== undefined) {
+					const watch = await open.locations.watch(ctx);
+					stop = () => watch.stop();
+					watch.start(async () => sync());
+				}
+				// With none open, every load and list goes.
+				sync();
 			};
 			const opened = await harnesses.watch(ctx);
 			try {
@@ -100,11 +105,20 @@ export default defineFacet((host, self) => {
 				await opened.stop();
 				await stop?.();
 				await loads.close();
-				skills.attach(undefined);
+				skills.close();
 			}
 		});
 	});
 });
+
+/** `managedHeld` of the things held, the part also given again when `again` asks. */
+function withManage(
+	things: readonly { readonly ref: object }[],
+	again: NonNullable<HarnessPart["again"]>,
+): Pick<HarnessPart, "kindTools" | "again"> {
+	const managed = managedHeld(things);
+	return { ...managed, again: managed.again === undefined ? again : againAll(managed.again, again) };
+}
 
 /** What the agent reads before the texts. */
 const PREFACE = "Project specific instructions:";

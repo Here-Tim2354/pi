@@ -23,7 +23,8 @@
 // link connects without `replace=1`; a response body goes within the relay's credit, a request body's parts are
 // credited once Pi Roam took them, a head the relay would refuse fails only its channel; only the expected shell frames
 // the page; the sign-in route trusts its marks only on a request the relay admitted; a channel's end closes the
-// loopback socket it paused, reading Pi Roam's answer. This device's forwards: a private one looks unknown to visitors
+// loopback socket it paused, reading Pi Roam's answer, and one whose socket's handshake failed ends without resuming
+// it. This device's forwards: a private one looks unknown to visitors
 // and every one to anyone but the owner, Pi Roam's own port is never reached, another page's WebSocket gets no owner's
 // access, visitors hold at most so many channels and theirs end once the forward is private, a redirect to the
 // program's address points at the forward, and the device forwards only while remote access is on. A Radius machine's
@@ -261,8 +262,9 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "nobody makes a Radius machine by hand",
 		file: `${R}/contract.ts`,
-		find: "\tversion: 1,\n\tstate: { machine: MachineFacts,",
-		replace: "\tversion: 1,\n\tmake: { atLeast: editor },\n\tstate: { machine: MachineFacts,",
+		find: "\tplaceAtLeast: { people: editor, agents: admin },\n\tstate: { machine: MachineFacts,",
+		replace:
+			"\tplaceAtLeast: { people: editor, agents: admin },\n\tmake: { atLeast: editor },\n\tstate: { machine: MachineFacts,",
 		tests: MACHINE,
 		fails: "the owner isn't offered a Radius machine to make",
 	},
@@ -880,7 +882,7 @@ const MUTATIONS: readonly Mutation[] = [
 		find: "const answer = await enrolling.overlap((ctx) => manage.enroll({}, ctx));",
 		replace: "const answer = await enrolling.run((ctx) => manage.enroll({}, ctx));",
 		tests: [`${R}/test/account-machines.test.tsx`],
-		fails: "install code-2",
+		fails: 'shows code-1: ""',
 	},
 	{
 		rule: "ERNDL-1793: a closed opening's late refusal never shows on a newer one",
@@ -888,7 +890,7 @@ const MUTATIONS: readonly Mutation[] = [
 		find: "if (mine === asking.current) setAsked(answer);",
 		replace: "setAsked(answer);",
 		tests: [`${R}/test/account-machines.test.tsx`],
-		fails: "no earlier opening's refusal",
+		fails: "a closed opening's refusal shows",
 	},
 	{
 		rule: "a channel's end closes the loopback socket it paused, reading Pi Roam's answer to its close",
@@ -897,6 +899,14 @@ const MUTATIONS: readonly Mutation[] = [
 		replace: "",
 		tests: [`${R}/test/remote-socket.test.ts`],
 		fails: "Pi Roam's side of the loopback socket closed",
+	},
+	{
+		rule: "a channel whose socket's handshake failed ends without resuming the socket it never had",
+		file: `${R}/remote-socket.ts`,
+		find: "\telse if (socket.readyState === WebSocket.OPEN) {\n",
+		replace: "\telse {\n",
+		tests: [`${R}/test/remote-socket.test.ts`],
+		fails: "reading '_writableState'",
 	},
 	{
 		rule: "a Radius server id is the relay's only as a UUID",

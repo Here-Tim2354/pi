@@ -113,6 +113,7 @@ export default defineFacet((host, self) => {
 		description: `Plugin tools: which of the plugin tools (\`${CONTROL_TOOLS}\`) the agents at and below their place get.`,
 		names: PLUGIN_SWITCHES,
 		seed: "Plugin tools",
+		makes: "a plugin",
 	});
 	contribute(host, controlPlugin.id("agent"), (self) => {
 		const session = self.registry(WorkerRuntime).value.session;
@@ -145,9 +146,9 @@ function applyTool(session: SessionId) {
 		name: APPLY_TOOL,
 		description:
 			"Builds the plugins whose files changed and loads them on the server and in every session's worker (this " +
-			"one too), as `pi-roam apply` does; the pages get the new web scripts published and load them after this call " +
-			"answers, so a web facet that builds but fails to load in a page shows in the next apply's web step (and on " +
-			"the Plugins page and in the server log); errors a page hits later while it runs (a view throwing, a " +
+			"one too), as `pi-roam apply` does; open pages load the new web scripts by themselves after this call " +
+			"answers (never ask anyone to reload), so a web facet that builds but fails to load in a page shows in the " +
+			"next apply's web step (and on the Plugins page and in the server log); errors a page hits later while it runs (a view throwing, a " +
 			`handler, a promise) are not in this answer: read them with ${ERRORS_TOOL} after a change to page code. ` +
 			"While a file of the page's base code changed the web step " +
 			"publishes nothing and fails `base code changed: restart first` with those files: restart " +
@@ -501,7 +502,9 @@ function newTool(session: SessionId) {
 		name: NEW_TOOL,
 		description:
 			"Creates a new Pi Roam plugin in a new folder on the server's machine and installs it as a plugin source: " +
-			"plugin.json, a starter counter kind with a view and two tests, README, CHANGELOG, tsconfig and Biome config. " +
+			"plugin.json, a starter counter kind with a view and two tests, README, CHANGELOG, tsconfig and Biome config, " +
+			"and package.json with the npm metadata people find it by (description, keyword pi-roam-plugin, license MIT; " +
+			"add repository once it has a remote, never make one up). " +
 			'Read the guide first: pi__docs__tools__read({ doc: "pi:writing-plugins" }) (or the file docs/writing-plugins.md in ' +
 			"Pi Roam's folder). Then in a shell there: npm install --ignore-scripts, npm run format, npm run check, npm test, " +
 			"npm run test:page. " +

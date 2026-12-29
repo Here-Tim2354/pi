@@ -4,7 +4,8 @@
 // effect at the place as the reader sees it: under another thing (a nearer one overrides it), one line says so.
 
 import { Stack } from "@earendil-works/elanor-react";
-import type { ThingId } from "@earendil-works/pi-roam/v1";
+import type { InputOf, ThingId } from "@earendil-works/pi-roam/v1";
+import type { ManageOff } from "@earendil-works/pi-roam/v1/harness";
 import {
 	type MakeProps,
 	RowHeading,
@@ -17,6 +18,7 @@ import {
 	useMessages,
 	useOverriddenStart,
 } from "@earendil-works/pi-roam/v1/web";
+import { ManageDraft, ManageSetting } from "@earendil-works/pi-roam/v1/web/harness";
 import { memo, useState } from "react";
 import { AgentsFilesList, applied } from "./agents-files-list.ts";
 import { AgentsFilesKind, type AgentsFilesSwitches } from "./contract.ts";
@@ -25,10 +27,10 @@ import { type ListAt, type PlaceLine, PlaceList } from "./place-location.tsx";
 import { SourceRows } from "./switches-form.tsx";
 
 /** What the make form hands over. */
-type Props = MakeProps<AgentsFilesSwitches>;
+type Props = MakeProps<InputOf<typeof AgentsFilesKind>>;
 
 /** What a new AGENTS.md files thing starts with when it overrides none: every switch on. */
-const ALL_ON: AgentsFilesSwitches = { serverGlobal: true, machineGlobal: true, workingFolder: true };
+const ALL_ON = { serverGlobal: true, machineGlobal: true, workingFolder: true, disabled: [] as ManageOff };
 
 /** The make form: the switches starting from the AGENTS.md files it overrides when given, else all on. */
 export function AgentsFilesMake({ overrides, ...props }: Props) {
@@ -44,15 +46,20 @@ function FromThing({ thing, ...props }: Props & { readonly thing: ThingId }) {
 		AgentsFilesKind,
 		props.workspace,
 		thing,
-		FILE_SWITCHES,
-		({ serverGlobal, machineGlobal, workingFolder }) => ({ serverGlobal, machineGlobal, workingFolder }),
+		MAKE_READ,
+		({ serverGlobal, machineGlobal, workingFolder, disabled }) => ({
+			serverGlobal,
+			machineGlobal,
+			workingFolder,
+			disabled,
+		}),
 		ALL_ON,
 	);
 	return start === undefined ? null : <MakeForm {...props} start={start} />;
 }
 
 /** The make form over the switches `start`: the note and the switches, each turn telling the frame. */
-function MakeForm({ blocked, onState, start, prefill }: Props & { readonly start: AgentsFilesSwitches }) {
+function MakeForm({ blocked, onState, start, prefill }: Props & { readonly start: typeof ALL_ON }) {
 	const { t } = useMessages(messages);
 	const [shown, setShown] = useState(() => ({ ...start, ...prefill }));
 	useMakeState(onState, () => ({ kind: "ready", input: shown }), [shown]);
@@ -67,6 +74,11 @@ function MakeForm({ blocked, onState, start, prefill }: Props & { readonly start
 				kind="draft"
 				blocked={blocked}
 				onTurn={(name, on) => setShown({ ...shown, [name]: on })}
+			/>
+			<ManageDraft
+				blocked={blocked}
+				off={shown.disabled ?? []}
+				onChange={(disabled) => setShown({ ...shown, disabled })}
 			/>
 		</div>
 	);
@@ -97,6 +109,7 @@ export function AgentsFilesSettings({
 				held={held}
 				save={set === undefined ? undefined : (name, on, ctx) => set({ [name]: on }, ctx)}
 			/>
+			<ManageSetting held={held} readOnly={readOnly} />
 			<PlaceList
 				kind={AgentsFilesKind}
 				Line={Line}
@@ -120,14 +133,13 @@ const Files = memo(function Files({
 	heading,
 }: ListAt & { readonly switches: AgentsFilesSwitches }) {
 	const { t } = useMessages(messages);
-	const hold = useHeld(AgentsFilesList, { workspace, machine, folder }, FILES);
+	const hold = useHeld(AgentsFilesList, { workspace, machine, folder }, LOOKED);
 	if (hold.kind === "unavailable") return <Line line="denied" />;
 	if (hold.kind === "failed") return <Line line="failed" />;
 	if (hold.kind === "loading") return <Line line="reading" />;
-	const { status, files } = hold.held.data;
-	if (status === "reading") return <Line line="reading" />;
-	if (status === "failed") return <Line line="failed" />;
-	const paths = applied(files.rows, switches);
+	const { looked } = hold.held.data;
+	if (looked.kind !== "found") return <Line line={looked.kind} />;
+	const paths = applied(looked.files, switches);
 	if (paths.length === 0) return <Line line="none" />;
 	return (
 		<>
@@ -141,8 +153,8 @@ const Files = memo(function Files({
 	);
 });
 
-/** What `Files` reads of the list: how the look stands, and the files found. */
-const FILES = ["status", "files"] as const;
+/** What `Files` reads of the list: its look. */
+const LOOKED = ["looked"] as const;
 
 /** Each heading's text. */
 const HEADINGS = { session: "agentsFilesSession", new: "agentsFilesNew" } as const;
@@ -165,3 +177,6 @@ function Line({ line }: { readonly line: PlaceLine }) {
 
 /** The switches, in the order the agent reads their files: what the part's and the form's holds read. */
 export const FILE_SWITCHES = ["serverGlobal", "machineGlobal", "workingFolder"] as const;
+
+/** What the make form reads of the thing it overrides. */
+const MAKE_READ = [...FILE_SWITCHES, "disabled"] as const;

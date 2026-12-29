@@ -28,11 +28,14 @@ gives people and agents, who may turn it, and how `pi.json` may set and lock it.
 - **The organization's people and groups**, synced into Pi while signed in: each member a person with their Radius
   identity, so giving one a role shares the Pi with them through Radius.
 - **Where a link would work only on this device** (`PublicAddressParts`), for owners: under an invite link, the offer
-  to turn on remote access; in **Sign in another device**, while the Pi has no host name, its page in Radius (Open in
-  Radius) to open on the other device and sign in with Radius there (a one-time link can't go through the relay), or
-  the same offer while remote access isn't online.
+  of remote access; in **Sign in another device**, while the Pi has no host name, its page in Radius (Open in Radius)
+  to open on the other device and sign in with Radius there (a one-time link can't go through the relay), or the same
+  offer while remote access isn't online. Signed in with remote access off and no lock fixing its switch, the offer
+  turns it on in place (Turn on remote access), then says it connects; signed out, locked or offline, it links to
+  Global → Radius, which says why.
 - **Server commands** for `pi-roam` and the desktop apps, the owner's, over the data directory's socket:
-  `radius-status`, `radius-login` (by device code; `{ "way": "browser" }` by the system browser), `radius-logout`, and
+  `radius-status`, `radius-login` (by device code; `{ "attempt", "remote" }` under an id to follow it by, turning remote access on too once approved;
+  `{ "way": "browser" }` by the system browser), `radius-logout`, `radius-remote` (`{ "on" }`, with `"signIn"` for that sign-in alone), and
   `radius-pis` and `radius-open`, which list and open the owner's other Pis and the Pis shared with the owner through
   this Pi's sign-in (the bearer never leaves the Pi).
 - **Which Pi a Radius server id names**, for the desktop apps' `pi-look-up` (the host bridge's command, asked for a
@@ -63,8 +66,9 @@ return await api("mcp__radius"); // what Radius's tools are and how to call them
   - **Models and tools:** "Add Radius models to Pi" and "Add Radius tools to Pi", each on by default.
   - **Remote access:** the switch (off until an owner turns it on), the status (Off, Connecting…, Online with Open in
     Radius, Offline and trying again, with why), and **Name**: what Radius calls this Pi (one line, at most 63
-    characters; empty: this device's name). Press Enter or Save to store the name. **Port forwards** opens the Global
-    list for anyone who can read it, even while signed out or with remote access off.
+    characters; empty: this device's name). Press Enter or Save to store the name. **Port forwards** opens This
+    device's Settings, where its forwards are, for anyone who can read them, even while signed out or with remote access
+    off.
   - **Your machines at Radius:** "Show my Radius machines in Pi" (on by default), each machine with its status, last
     seen and whether it is in Pi (Add to Pi, Add it back for one deleted in Pi; This device for this device's own
     agent), **Add a machine**: a one-time code with the commands that install Radius's agent on it (macOS and Linux;
@@ -75,6 +79,12 @@ return await api("mcp__radius"); // what Radius's tools are and how to call them
 - Other Admins, and anyone seeing the settings from below, read the same without the controls.
 - **Radius models' Settings:** its models, "Models last refreshed" with "Refresh models" (Manage), its prompt cache settings,
   and "Open Global → Radius" instead of a sign-in.
+
+- **From a terminal on the Pi's machine:** `pi-roam login --radius` signs the Pi in by a code, shown as a QR code too,
+  turns remote access on and prints the Pi's address at Radius; run again, it asks whether to keep the account (the
+  address, as a QR code too) or sign in again. The server finishes an approved sign-in and turns remote access on by
+  itself, also when the command was stopped meanwhile. It needs only the data directory's socket, so it works over SSH
+  and in a container. `pi-roam logout` signs the Pi out of Radius.
 
 ## Rules
 
@@ -108,6 +118,7 @@ return await api("mcp__radius"); // what Radius's tools are and how to call them
     question.
   - **Updates at the start:** once the agent reads on after the server started (a Pi update starts it anew), an agent
     whose version differs from this Pi's pi-env is installed again; pi-env keeps a newer installed binary.
+    So is one launchd can't start, as after the Mac app it starts through was moved or deleted.
   - **Removed at Radius:** an agent of this Pi's account that a Pi installed is uninstalled and shows off; one
     installed by hand is left, the row says it was removed at Radius and offers its uninstall. Another account's agent
     is never touched.

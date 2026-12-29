@@ -31,7 +31,6 @@ export const catalog = {
 		errorText: (text: string) => `${text}`,
 		noProject: "无项目",
 		newProject: "新建项目…",
-		chooseAFolder: "选择文件夹…",
 		sessionName: "会话",
 		cantStartHere: "无法在此开始会话。",
 		cantStartTitle: "你无法在此开始会话",
@@ -181,5 +180,9 @@ export const catalog = {
 		elevatedTakeBack: "收回",
 		elevatedTakeBackAll: "全部收回",
 		hereShareSession: "邀请用户加入此会话",
+		projectToolsTitle: "项目工具",
+		projectToolsNote: "Agent 设置项目：机器上供会话启动的文件夹。",
+		projectToolsHidden: "此处已停用：此处及下级的 Agent 不会获得项目工具。",
+		projectToolMake: "创建项目",
 	} satisfies Partial<MessagesOf<typeof messages>>,
 } satisfies Translation;

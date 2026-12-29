@@ -47,15 +47,13 @@ export const messages = codingPlugin.messages({
 		changeProject: "Change project",
 		/** A failure's own words, as a menu group's title. */
 		errorText: (text: string) => `${text}`,
-		/** Global in Where's list: where a session with no project is made. */
+		/** Global in Where's list, and the chip once the project is taken away: no project, a folder picked. */
 		noProject: "No project",
 		/**
 		 * The end of Where's list: a project made at the root, chosen at once; also the command menu's and the rail ⋯'s
 		 * entry opening a project's make form.
 		 */
 		newProject: "New project…",
-		/** The last row of Where's list with no project: the location page, a folder without a project. */
-		chooseAFolder: "Choose a folder…",
 		sessionName: "Session",
 		cantStartHere: "A session can't be started here.",
 		/** The start screen where the reader's role makes no session: its heading, then why and what to do instead. */
@@ -246,5 +244,10 @@ export const messages = codingPlugin.messages({
 		elevatedTakeBackAll: "Take back all",
 		// The chip's label while the reader is alone and the session gives nobody a role (its stand-in).
 		hereShareSession: "Invite people to this session",
+		// The Project tools' Settings (`switchesPage`): the note, what hiding them means, a row per switch.
+		projectToolsTitle: "Project tools",
+		projectToolsNote: "Agents set up projects: a folder on a machine that sessions start in.",
+		projectToolsHidden: "Disabled here: agents here and below get no project tools.",
+		projectToolMake: "Make projects",
 	},
 });

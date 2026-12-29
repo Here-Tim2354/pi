@@ -10,6 +10,9 @@ what the app shows: the rail, the start screen, a session's area, Settings and t
   model its sessions start with (the nearest session defaults' when left out) and Private. It comes with one fixed
   thing, its **Session defaults** (`pi.sessions.defaults`), holding that folder, machine and model, so a session made in
   the project starts there.
+- **Project tools** (kind `pi.coding.project-tools`) in a place's Settings under Agent tools: one switch per tool the
+  agents get over projects: **Make projects**. Pi has one at Global with every tool on; a place overrides or disables
+  it.
 - **Coding app** (`pi.coding.app`): a global app drawing the rail beside the main area. At the plugin's first start
   in a Pi, Pi's Opens with is set to it if it is still empty, so Global and every place below open in it unless a
   place opens with another app; an owner's later choice is never undone.
@@ -29,7 +32,8 @@ what the app shows: the rail, the start screen, a session's area, Settings and t
   `StartComposer` (another app starts sessions with it) and `SessionFrame` (another app shows a whole session).
 
 ## For agents
-`pi__coding__project`:
+`pi__coding__project`, given while its switch is on in the project tools in effect (the set's own
+`pi__coding__project_tools__make`, `__config` and `__switch` beside it):
 - `make({ workspace, name, folder, machine?, model?, private? })`: a project right below `workspace` (from
   `pi__things__workspace__workspaces`). `machine` is a row's `thing` from
   `pi__things__workspace__things({ kind: "pi__environments__machine" })`, This device when left out; `model` what its
@@ -56,19 +60,18 @@ return workspace;
   **Inbox** is a button in the rail's foot, left of Things; a blue dot on it means requests are waiting for you. In the phone bar shared with Radius,
   Inbox is in the menu on the right instead. A dot on the menu signals waiting requests.
   **Pinned** lists your pinned sessions by most recent activity. The tree follows, with each
-  place's sessions newest first, then its places by name. The root's **Archive** lists archived places and
+  place's sessions newest first, then its places by name. Below it, the root's **Archive** lists archived places and
   sessions with Restore and Delete.
-- **Content first**: a place's content (things of a kind its page doesn't register as configuration: a document, a
-  board, a widget) shows at its top, above the sessions, unless the things switch shows none; configuration
-  (instructions, session defaults, model providers) only with all things shown.
+- **Content first**: a place's things with a view of their own (a document, a board, a widget) show at its top,
+  above the sessions, unless the things switch shows none; configuration (instructions, session defaults) only with
+  all things shown.
 - **A row's menu** (right click or ⋯; on a phone ⋯): Pin or Unpin, Open in <app>, New in <place>…, Rename, Move…,
-  Share… (a place, or a thing you may share), Disable here or Enable here (a thing from above), plugins' items, Settings, then apart Archive and
+  Share…, Disable here or Enable here (a thing from above), plugins' items, Settings, then apart Archive and
   Delete…. Each only where your role allows it.
 - **The rail's foot** has the Pi mark on the left, a link to Home, with Collapse beside it on desktop.
-  Inbox opens the Inbox; Things turns through none, content (the first value) and
-  all (each level's things); Settings opens or closes Global settings. A session gets a fold only where it holds what
-  the switch shows (with content, a document, board or widget; with all, anything but its agent), and opens to list
-  those things, each opening in the session's area.
+  Inbox opens the Inbox; Things turns through none, content (things with a view of their own, the first value) and
+  all (each level's things, and a session folds open to list its own, each opening in the session's area); Settings
+  opens or closes Global settings.
   The collapsed sidebar shows New and Search at its top and stacks Inbox, Settings and Expand above the mark.
   The sidebar's width and collapse are kept per person on the device.
 - **The start screen** ("What do you want to do?"): its Where says where the session is made and works: "Work without

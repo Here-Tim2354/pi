@@ -30,7 +30,6 @@ export const catalog = {
 		errorText: (text: string) => `${text}`,
 		noProject: "프로젝트 없음",
 		newProject: "새 프로젝트…",
-		chooseAFolder: "폴더 선택…",
 		sessionName: "세션",
 		cantStartHere: "여기서는 세션을 시작할 수 없습니다.",
 		cantStartTitle: "여기서는 세션을 시작할 수 없습니다",
@@ -179,5 +178,9 @@ export const catalog = {
 		elevatedTakeBack: "회수",
 		elevatedTakeBackAll: "모두 회수",
 		hereShareSession: "이 세션에 사용자 초대",
+		projectToolsTitle: "프로젝트 도구",
+		projectToolsNote: "에이전트가 세션이 시작되는 머신의 폴더인 프로젝트를 설정합니다.",
+		projectToolsHidden: "여기서 비활성화됨: 여기와 그 아래의 에이전트에게는 프로젝트 도구가 제공되지 않습니다.",
+		projectToolMake: "프로젝트 만들기",
 	} satisfies Partial<MessagesOf<typeof messages>>,
 } satisfies Translation;
